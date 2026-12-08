@@ -15,7 +15,6 @@ def jeda():
         pass
 
 def inisialisasi_berkas():
-    """Membuat file CSV dasar jika belum tersedia agar terhindar dari FileNotFoundError."""
     if not os.path.exists(FILE_USERS):
         pd.DataFrame([
             {"username": "admin", "password": "Admin@123", "role": "admin", "nama": "Administrator"}
@@ -36,7 +35,6 @@ def inisialisasi_berkas():
 # ==========================================================
 
 def cetak_tabel(df, kolom_rupiah=None):
-    """Mencetak DataFrame menjadi tabel berbingkai garis rapi di terminal."""
     if df.empty:
         print("+------------------------------------------+")
         print("|          Data masih kosong.              |")
@@ -45,7 +43,6 @@ def cetak_tabel(df, kolom_rupiah=None):
 
     df_tampil = df.copy()
 
-    # Konversi aman untuk kolom bilangan bulat agar tidak crash (ValueError)
     for col_int in ["id_barang", "stok", "durasi_hari", "id_transaksi", "no"]:
         if col_int in df_tampil.columns:
             df_tampil[col_int] = pd.to_numeric(df_tampil[col_int], errors="coerce").fillna(0).astype(int)
@@ -73,13 +70,16 @@ def cetak_tabel(df, kolom_rupiah=None):
 
 def password_valid(pw):
     if len(pw) < 8:
-        return False
-    return (
-        any(c.isupper() for c in pw)
-        and any(c.islower() for c in pw)
-        and any(c.isdigit() for c in pw)
-        and any(not c.isalnum() and not c.isspace() for c in pw)
-    )
+        return False, "Password minimal 8 karakter!"
+    if not any(c.isupper() for c in pw):
+        return False, "Password harus mengandung minimal 1 huruf kapital!"
+    if not any(c.islower() for c in pw):
+        return False, "Password harus mengandung minimal 1 huruf kecil!"
+    if not any(c.isdigit() for c in pw):
+        return False, "Password harus mengandung minimal 1 angka!"
+    if not any(not c.isalnum() and not c.isspace() for c in pw):
+        return False, "Password harus mengandung minimal 1 simbol (contoh: @, #, !)!"
+    return True, ""
 
 def input_teks(pesan, daftar_duplikat=None, lower=False):
     while True:
@@ -95,10 +95,10 @@ def input_teks(pesan, daftar_duplikat=None, lower=False):
             continue
         return cek if lower else val
 
-def input_angka(pesan, minimal=1, daftar_duplikat=None):
+def input_angka(pesan, minimal=1, daftar_duplikat=None, kode_batal="0"):
     while True:
         val = input(pesan).strip()
-        if val == "0":
+        if kode_batal is not None and val.lower() == str(kode_batal).lower():
             return None
         try:
             angka = int(val)
@@ -134,8 +134,9 @@ def registrasi_customer():
         password = input("Password     : ").strip()
         if password == "0":
             return
-        if not password_valid(password):
-            print("Password tidak memenuhi syarat! Ulangi.")
+        valid, pesan_err = password_valid(password)
+        if not valid:
+            print(pesan_err)
             continue
         break
 
@@ -147,7 +148,7 @@ def registrasi_customer():
 def login():
     bersihkan_layar()
     print("=== LOGIN SEWAJA === (Ketik '0' untuk kembali)\n")
-    df_users = pd.read_csv(FILE_USERS)
+    df_users = pd.read_csv(FILE_USERS, dtype=str)
 
     while True:
         username = input("Username : ").strip().lower()
@@ -162,7 +163,7 @@ def login():
             password = input("Password : ").strip()
             if password == "0":
                 return None, None
-            if str(user.iloc[0]["password"]) != password:
+            if str(user.iloc[0]["password"]).strip() != password:
                 print("Password salah! Masukkan password kembali.\n")
                 continue
             print(f"\nLogin berhasil! Selamat datang, {user.iloc[0]['nama']}.")
@@ -235,14 +236,24 @@ def edit_profil(username_login):
     nama_baru = input("Nama baru (kosongkan jika tetap)     : ").strip()
     if nama_baru == "0":
         return
+    if nama_baru and not any(c.isalpha() for c in nama_baru):
+        print("Nama harus mengandung huruf!")
+        jeda()
+        return
 
+    pass_lama = str(df_users.loc[idx, "password"])
     while True:
         pass_baru = input("Password baru (kosongkan jika tetap) : ").strip()
         if pass_baru == "0":
             return
-        if pass_baru and not password_valid(pass_baru):
-            print("Password minimal 8 karakter (Kapital, Kecil, Angka, Simbol)!")
-            continue
+        if pass_baru:
+            if pass_baru == pass_lama:
+                print("Password sudah digunakan saat ini! Masukkan password yang berbeda.")
+                continue
+            valid, pesan_err = password_valid(pass_baru)
+            if not valid:
+                print(pesan_err)
+                continue
         break
 
     if nama_baru:
@@ -445,7 +456,7 @@ def kelola_katalog():
             if kat is None:
                 continue
             harga = input_angka("Harga/Hari  : ", minimal=1000)
-            stok = input_angka("Jumlah Stok : ", minimal=1) if harga is not None else None
+            stok = input_angka("Jumlah Stok (ketik 'b' untuk batal) : ", minimal=0, kode_batal="b") if harga is not None else None
             if stok is None:
                 continue
 
@@ -468,16 +479,16 @@ def kelola_katalog():
                 jeda()
                 continue
             while True:
-                id_t = input_angka("\nMasukkan ID Barang target (atau '0' kembali): ")
+                id_t = input_angka("\nMasukkan ID Barang target (atau '0' kembali): ", kode_batal="0")
                 if id_t is None:
                     break
-                if id_t not in df_kat["id_barang"].values:
+                if id_t not in pd.to_numeric(df_kat["id_barang"], errors="coerce").fillna(-1).astype(int).values:
                     print("ID Barang tidak ditemukan!")
                     continue
                 if pilih == "3":
                     h_baru = input_angka("Harga baru (atau '0' batal): ", minimal=1000)
                     if h_baru is not None:
-                        s_baru = input_angka("Stok baru (atau '0' untuk stok kosong): ", minimal=0)
+                        s_baru = input_angka("Stok baru (0 = habis, 'b' = batal): ", minimal=0, kode_batal="b")
                         if s_baru is not None:
                             df_kat.loc[df_kat["id_barang"] == id_t, ["harga_per_hari", "stok"]] = [h_baru, s_baru]
                             df_kat.to_csv(FILE_KATALOG, index=False)
@@ -531,15 +542,21 @@ def kelola_customer():
                     n_baru = input("Nama baru (kosongkan jika tetap, '0' batal)     : ").strip()
                     if n_baru == "0":
                         break
+                    pass_lama = str(cust[cust["username"].astype(str).str.lower() == target].iloc[0]["password"])
                     batal = False
                     while True:
                         p_baru = input("Password baru (kosongkan jika tetap, '0' batal) : ").strip()
                         if p_baru == "0":
                             batal = True
                             break
-                        if p_baru and not password_valid(p_baru):
-                            print("Password minimal 8 karakter (Kapital, Kecil, Angka, Simbol)!")
-                            continue
+                        if p_baru:
+                            if p_baru == pass_lama:
+                                print("Password sudah digunakan saat ini! Masukkan password yang berbeda.")
+                                continue
+                            valid, pesan_err = password_valid(p_baru)
+                            if not valid:
+                                print(pesan_err)
+                                continue
                         break
                     if batal:
                         break
